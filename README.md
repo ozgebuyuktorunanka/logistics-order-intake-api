@@ -2,6 +2,8 @@
 
 A lightweight serverless MVP built with **Node.js, TypeScript, AWS Lambda, API Gateway, S3, and AWS CDK** for receiving, validating, deduplicating, and persisting partner orders.
 
+📊 For a visual overview of the system, see [`diagram.md`](diagram.md), which contains three diagrams: the end-to-end request flow, a sequence diagram of a successful submission and duplicate retry, and the AWS infrastructure and observability setup.
+
 ## Quick Start (Local Development & Testing)
 
 No AWS account is required to run or test this project locally.
