@@ -1,0 +1,30 @@
+{
+  "name": "serverless-order-intake-api",
+  "version": "1.0.0",
+  "description": "Serverless Order Intake API (AWS Lambda, API Gateway, S3, CDK)",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "dev": "tsx src/local/server.ts",
+    "cdk:synth": "cdk synth"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.600.0",
+    "pino": "^9.3.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.142",
+    "@types/node": "^20.14.0",
+    "aws-cdk": "^2.150.0",
+    "aws-cdk-lib": "^2.150.0",
+    "constructs": "^10.3.0",
+    "esbuild": "^0.23.0",
+    "pino-pretty": "^13.2.0",
+    "tsx": "^4.16.0",
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0"
+  }
+}
