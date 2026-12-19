@@ -38,6 +38,21 @@ describe('OrderIntakeStack (CDK infrastructure)', () => {
         IgnorePublicAcls: true,
         RestrictPublicBuckets: true,
       },
+      VersioningConfiguration: {
+        Status: 'Enabled',
+      },
+    });
+
+    // enforceSSL adds a bucket policy that denies non-TLS requests.
+    template.hasResourceProperties('AWS::S3::BucketPolicy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Effect: 'Deny',
+            Condition: { Bool: { 'aws:SecureTransport': 'false' } },
+          }),
+        ]),
+      },
     });
   });
 
@@ -59,8 +74,7 @@ describe('OrderIntakeStack (CDK infrastructure)', () => {
     const ordersResourceIds = Object.keys(ordersResources);
     expect(ordersResourceIds).toHaveLength(1);
 
-    // The submit-order Lambda (CDK logRetention also synthesizes a helper Lambda,
-    // so pick ours by handler + orders bucket environment variable).
+    // Pick the submit-order Lambda by its handler and orders bucket environment variable.
     const lambdas = template.findResources('AWS::Lambda::Function');
     const submitOrderLambdas = Object.entries(lambdas).filter(
       ([, lambda]) =>
@@ -70,7 +84,7 @@ describe('OrderIntakeStack (CDK infrastructure)', () => {
     expect(submitOrderLambdas).toHaveLength(1);
     const [lambdaId, submitOrderLambda] = submitOrderLambdas[0];
 
-    expect(submitOrderLambda.Properties.Runtime).toBe('nodejs20.x');
+    expect(submitOrderLambda.Properties.Runtime).toBe('nodejs22.x');
     expect(submitOrderLambda.Properties.Handler).toBe('index.handler');
 
     // The handler is pointed at the orders bucket and logs raw JSON in AWS.
@@ -126,5 +140,31 @@ describe('OrderIntakeStack (CDK infrastructure)', () => {
         ]),
       },
     });
+  });
+
+  it('creates CloudWatch alarms for API 5xx errors and Lambda errors wired to the alerts SNS topic', () => {
+    // Info log: verify the operational alarms and their SNS alarm action.
+    logger.info({ event: 'TEST_START_CLOUDWATCH_ALARMS' }, 'Running: CloudWatch alarms exist for API 5xx and Lambda errors');
+    const topics = template.findResources('AWS::SNS::Topic');
+    const topicLogicalIds = Object.keys(topics);
+    expect(topicLogicalIds).toHaveLength(1);
+
+    const alarms = Object.values(template.findResources('AWS::CloudWatch::Alarm')).map(
+      (alarm) => alarm.Properties
+    );
+    expect(alarms).toHaveLength(2);
+    expect(
+      alarms.some((props) => props.MetricName === '5XXError' && props.Namespace === 'AWS/ApiGateway')
+    ).toBe(true);
+    expect(
+      alarms.some((props) => props.MetricName === 'Errors' && props.Namespace === 'AWS/Lambda')
+    ).toBe(true);
+
+    for (const props of alarms) {
+      expect(props.Threshold).toBe(1);
+      expect(props.ComparisonOperator).toBe('GreaterThanOrEqualToThreshold');
+      expect(props.TreatMissingData).toBe('notBreaching');
+      expect(JSON.stringify(props.AlarmActions)).toContain(topicLogicalIds[0]);
+    }
   });
 });

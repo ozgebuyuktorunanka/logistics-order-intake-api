@@ -11,13 +11,13 @@ The system follows a lightweight, event-ready serverless architecture on AWS, pr
 ```text
 +-------------------+        HTTPS (JSON)        +---------------------+
 | External Partner  | -------------------------> | Amazon API Gateway  |
-|   (API Client)    | <------------------------- |   (POST /v1/orders) |
+|   (API Client)    | <------------------------- |   (POST /orders)    |
 +-------------------+     201 / 200 / 400 /      +----------+----------+
                            409 / 500 +                      |
                         X-Correlation-Id                    v
                                                  +---------------------+
                                                  |     AWS Lambda      |
-                                                 |  (Node.js 20 / TS)  |
+                                                 |  (Node.js 22 / TS)  |
                                                  +----+-----------+----+
                                                       |           |
                                      Structured JSON  |           | GetObject / PutObject
@@ -28,6 +28,8 @@ The system follows a lightweight, event-ready serverless architecture on AWS, pr
                                             |    Logs     |  | (OrdersBucket) |
                                             +-------------+  +----------------+
 ```
+
+Operational alerting is handled by two CloudWatch alarms (API Gateway `5XXError` and Lambda `Errors`) that publish to an SNS topic (`OrderIntakeAlertsTopic`).
 
 ---
 
@@ -42,7 +44,7 @@ The codebase is organized into clear, decoupled layers to separate HTTP transpor
 | **Domain** | `src/domain/order.ts` | Defines the Zod validation schema, input normalization (e.g., ISO uppercase), and recursive canonical SHA-256 hashing. |
 | **Storage (Repository)** | `src/storage/orderRepository.ts` | Abstracts persistence behind the `OrderRepository` interface with `S3OrderRepository` (AWS) and `LocalFileOrderRepository` (local/test). |
 | **Observability** | `src/utils/logger.ts` | Configures `pino` for structured JSON logging with per-request child loggers bound to `correlationId`. |
-| **Infrastructure (IaC)** | `infra/orderIntakeStack.ts` | Defines the S3 bucket, Lambda function, IAM least-privilege grants, and API Gateway REST API. |
+| **Infrastructure (IaC)** | `infra/orderIntakeStack.ts` | Defines the S3 bucket, Lambda function, IAM least-privilege grants, API Gateway REST API, and SNS-backed CloudWatch alarms. |
 
 ---
 
@@ -84,7 +86,8 @@ orders/{partnerId}/{orderId}.json
 
 * **Data Protection:** S3 bucket enforces `S3_MANAGED` encryption, versioning, SSL-only transport (`enforceSSL: true`), and `BLOCK_ALL` public access.
 * **Least Privilege:** The Lambda execution role is granted read/write access strictly to `OrdersBucket` via `ordersBucket.grantReadWrite(...)`.
-* **Operational Hygiene:** Lambda logs have a 1-month retention policy (`RetentionDays.ONE_MONTH`), and API Gateway has CloudWatch metrics and `INFO` logging enabled.
+* **Operational Hygiene:** The Lambda runs on `nodejs22.x` with a dedicated CloudWatch log group (1-month retention via `RetentionDays.ONE_MONTH`), and API Gateway has CloudWatch metrics and `INFO` logging enabled.
+* **Alerting:** Two CloudWatch alarms — API Gateway `5XXError` and Lambda `Errors` (5-minute sum ≥ 1) — publish to the `OrderIntakeAlertsTopic` SNS topic, whose ARN is exported as a stack output.
 
 ---
 
@@ -95,4 +98,4 @@ orders/{partnerId}/{orderId}.json
 | **Concurrency** | S3 `GetObject` + `PutObject` keeps the MVP simple with minimal services. | Introduce **DynamoDB** conditional writes (`attribute_not_exists`) or S3 conditional `If-None-Match: *` to prevent race conditions on simultaneous retries. |
 | **Authentication** | Open endpoint for MVP simplicity. | Add API Gateway API Keys / Usage Plans, IAM, or JWT authorizers per partner. |
 | **Downstream Processing** | Persisting to S3 completes the intake boundary. | Trigger **SQS** or **EventBridge** via S3 Event Notifications for asynchronous fulfillment. |
-| **Alerting** | Structured JSON logs in CloudWatch. | Add CloudWatch Metric Filters & Alarms on `5xx` errors and `ORDER_CONFLICT` spikes. |
+| **Alerting** | CloudWatch alarms on API Gateway `5XXError` and Lambda `Errors` publish to an SNS topic; structured JSON logs in CloudWatch. | Subscribe on-call channels (e-mail/Slack/PagerDuty) to the SNS topic and add a metric-filter alarm on `ORDER_CONFLICT` spikes. |
